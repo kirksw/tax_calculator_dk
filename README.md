@@ -1,6 +1,8 @@
-# Svelte + TS + Vite
+# Danish tax calculator
 
-This template should help get you started developing with Svelte and TypeScript in Vite.
+Estimate Danish salary tax for 2022–2027. The default remains 2025. Select 2026 or 2027 for the new state tax brackets and published rates for five named municipalities.
+
+See [tax year rules, official sources and scope](docs/tax-years.md). Run locally with `npm ci` and `npm run dev`; verify with `npm test`, `npm run check`, and `npm run build`.
 
 ## Recommended IDE Setup
 

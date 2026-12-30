@@ -1,130 +1,34 @@
 <script lang="ts">
-    import {
-        TaxCalculator,
-        MunicipalityTax,
-        AnnualTaxRule,
-    } from "./Calculator";
+    import { TaxCalculator } from "./Calculator";
+    import { defaultTaxYear, getLegacyRule, legacyMunicipalities } from "./LegacyTaxYears";
+    import { estimateModernTax } from "./ModernTaxCalculator";
+    import { isModernTaxYear } from "./TaxYearData";
     import DisplayField from "./DisplayField.svelte";
     import InputField from "./InputField.svelte";
-    import { onMount } from "svelte";
-
-    let tax_calc: TaxCalculator;
-    let mt: MunicipalityTax;
-    let at: AnnualTaxRule;
 
     let salary = 70000;
-    let tax_year = "2025";
+    let tax_year: string = defaultTaxYear;
     let kommune = "Cheap";
+    let modernKommune = "Copenhagen";
     let pension_pct = 0.0;
-    let bonus_pct = 0.0; // TODO: use
     let churchtax = false;
     let expattax = false;
-    let expatminimum = 0;
 
-    onMount(() => {
-        runTaxCalc();
-    });
+    $: legacyRule = getLegacyRule(tax_year);
+    $: expatminimum = legacyRule?.expattax_min;
+    // Keep the original legacy checkbox behaviour.
+    $: if (legacyRule && salary < legacyRule.expattax_min) expattax = false;
 
-    function runTaxCalc() {
-        switch (kommune) {
-            case "Expensive":
-                mt = new MunicipalityTax(25.5, 1.0);
-                break;
-            case "Mid":
-                mt = new MunicipalityTax(24.5, 0.5);
-                break;
-            case "Cheap":
-                mt = new MunicipalityTax(23.5, 0.8);
-                break;
-        }
-
-        switch (tax_year) {
-            case "2022":
-                at = new AnnualTaxRule(
-                    8,
-                    43500,
-                    10.65,
-                    2700,
-                    4.5,
-                    46600,
-                    12.09,
-                    552500,
-                    15,
-                    27,
-                    70400,
-                    12.00,
-                    9072
-                );
-                break;
-            case "2023":
-                at = new AnnualTaxRule(
-                    8,
-                    45600,
-                    10.65,
-                    2700,
-                    4.5,
-                    48000,
-                    12.09,
-                    568900,
-                    14.18,
-                    27,
-                    72500,
-                    12.00,
-                    9348
-                );
-                break;
-            case "2024":
-                at = new AnnualTaxRule(
-                    8,
-                    45100,
-                    10.65,
-                    2800,
-                    4.5,
-                    49700,
-                    12.01,
-                    588900,
-                    14.26,
-                    27,
-                    75100,
-                    12.00,
-                    9672
-                );
-                break;
-            case "2025":
-                at = new AnnualTaxRule(
-                    8,
-                    49700,
-                    10.65,
-                    2900,
-                    4.5,
-                    51600,
-                    12.01,
-                    611800,
-                    15.00,
-                    27,
-                    78000,
-                    12.00,
-                    10056
-                );
-                break;
-        }
-
-        // untick
-        if (salary < at.expattax_min) {
-            expattax = false;
-        }
-
-        tax_calc = new TaxCalculator(
-            salary,
-            mt,
-            at,
-            pension_pct,
-            churchtax ? true : false,
-            expattax ? true : false
-        );
-
-        expatminimum = at.expattax_min;
-    }
+    $: result = isModernTaxYear(tax_year)
+        ? estimateModernTax({
+            year: tax_year, monthlySalary: salary, municipality: modernKommune,
+            employerPensionPct: pension_pct, churchTax: churchtax, expatTax: expattax,
+        })
+        : legacyRule
+            ? { estimate: new TaxCalculator(salary, legacyMunicipalities[kommune], legacyRule,
+                pension_pct, churchtax, expattax && salary >= legacyRule.expattax_min), error: undefined }
+            : { estimate: undefined, error: "No tax rules are available for this year." };
+    $: tax_calc = result.estimate;
 </script>
 
 <div class="container">
@@ -133,13 +37,22 @@
         bind:tax_year
         bind:pension_pct
         bind:kommune
+        bind:modernKommune
         bind:churchtax
         bind:expattax
-        bind:expatminimum
-        on:dataChange={runTaxCalc}
+        {expatminimum}
     />
 
-    {#if tax_calc}
+    {#if isModernTaxYear(tax_year)}
+        <p class="scope">
+            Salary-only estimate for a single adult more than 15 years from state pension age.
+            Employer pension is on top of cash salary. ATP and personal adjustments are not included.
+        </p>
+    {/if}
+
+    {#if result.error}
+        <p class="scope" role="status">{result.error}</p>
+    {:else if tax_calc}
         <DisplayField
             desc="Annual salary"
             value={tax_calc.annual_salary.toFixed(0)}
@@ -156,9 +69,15 @@
                 value={(tax_calc.jobfradrag / 12).toFixed(1)}
             />
             <DisplayField
-                desc="Personal deduction"
+                desc={"extraPensionDeduction" in tax_calc ? "Personal allowance" : "Personal deduction"}
                 value={(tax_calc.personfradrag / 12).toFixed(1)}
             />
+            {#if "extraPensionDeduction" in tax_calc && pension_pct > 0}
+                <DisplayField
+                    desc="Extra pension deduction"
+                    value={(tax_calc.extraPensionDeduction / 12).toFixed(1)}
+                />
+            {/if}
         {/if}
 
         <DisplayField
@@ -171,10 +90,22 @@
                 desc="Bottom tax"
                 value={(tax_calc.bundskat / 12).toFixed(1)}
             />
+            {#if "mellemskat" in tax_calc}
+                <DisplayField
+                    desc="Middle tax (mellemskat)"
+                    value={(tax_calc.mellemskat / 12).toFixed(1)}
+                />
+            {/if}
             <DisplayField
                 desc="Top tax"
                 value={(tax_calc.topskat / 12).toFixed(1)}
             />
+            {#if "toptopskat" in tax_calc}
+                <DisplayField
+                    desc="Top-top tax (toptopskat)"
+                    value={(tax_calc.toptopskat / 12).toFixed(1)}
+                />
+            {/if}
             <DisplayField
                 desc="Municipality tax"
                 value={(tax_calc.kommuneskat / 12).toFixed(1)}
@@ -207,6 +138,13 @@
 </div>
 
 <style>
+    .scope {
+        flex-basis: 100%;
+        margin: 0;
+        padding: 8px;
+        background: #eee;
+    }
+
     .container {
         padding: 10px;
         display: flex;
