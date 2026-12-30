@@ -60,8 +60,8 @@ type LocalRates = { municipality: number; church: number };
 type ModernMunicipality = keyof typeof modernMunicipalities;
 
 // Separate year-specific official municipal workbook rows (columns F and G).
-export const localRates: Readonly<Record<ModernTaxYear,
-    Partial<Record<ModernMunicipality, LocalRates>>>> = {
+export const localRates: Readonly<Partial<Record<ModernTaxYear,
+    Partial<Record<ModernMunicipality, LocalRates>>>>> = {
     "2026": {
         Copenhagen: { municipality: 23.39, church: 0.80 },
         Aarhus: { municipality: 24.52, church: 0.74 },
@@ -80,6 +80,6 @@ export const localRates: Readonly<Record<ModernTaxYear,
 
 export function getLocalRates(year: ModernTaxYear, municipality: string): LocalRates | undefined {
     return Object.prototype.hasOwnProperty.call(modernMunicipalities, municipality)
-        ? localRates[year][municipality as ModernMunicipality]
+        ? localRates[year]?.[municipality as ModernMunicipality]
         : undefined;
 }

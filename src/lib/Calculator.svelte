@@ -6,7 +6,7 @@
     import DisplayField from "./DisplayField.svelte";
     import InputField from "./InputField.svelte";
 
-    let salary = 70000;
+    let salary: number | null = 70000;
     let tax_year: string = defaultTaxYear;
     let kommune = "Cheap";
     let modernKommune = "Copenhagen";
@@ -17,17 +17,19 @@
     $: legacyRule = getLegacyRule(tax_year);
     $: expatminimum = legacyRule?.expattax_min;
     // Keep the original legacy checkbox behaviour.
-    $: if (legacyRule && salary < legacyRule.expattax_min) expattax = false;
+    $: if (legacyRule && (salary === null || salary < legacyRule.expattax_min)) expattax = false;
 
-    $: result = isModernTaxYear(tax_year)
-        ? estimateModernTax({
-            year: tax_year, monthlySalary: salary, municipality: modernKommune,
-            employerPensionPct: pension_pct, churchTax: churchtax, expatTax: expattax,
-        })
-        : legacyRule
-            ? { estimate: new TaxCalculator(salary, legacyMunicipalities[kommune], legacyRule,
-                pension_pct, churchtax, expattax && salary >= legacyRule.expattax_min), error: undefined }
-            : { estimate: undefined, error: "No tax rules are available for this year." };
+    $: result = salary === null
+        ? { estimate: undefined, error: "Enter a monthly salary." }
+        : isModernTaxYear(tax_year)
+            ? estimateModernTax({
+                year: tax_year, monthlySalary: salary, municipality: modernKommune,
+                employerPensionPct: pension_pct, churchTax: churchtax, expatTax: expattax,
+            })
+            : legacyRule
+                ? { estimate: new TaxCalculator(salary, legacyMunicipalities[kommune], legacyRule,
+                    pension_pct, churchtax, expattax && salary >= legacyRule.expattax_min), error: undefined }
+                : { estimate: undefined, error: "No tax rules are available for this year." };
     $: tax_calc = result.estimate;
 </script>
 

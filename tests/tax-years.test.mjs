@@ -19,7 +19,7 @@ execFileSync(process.execPath, [require.resolve("typescript/bin/tsc"), "--outDir
 const { TaxCalculator } = require(join(compiled, "Calculator.js"));
 const { defaultTaxYear, getLegacyRule, legacyMunicipalities } = require(join(compiled, "LegacyTaxYears.js"));
 const { estimateModernTax } = require(join(compiled, "ModernTaxCalculator.js"));
-const { getLocalRates, modernTaxYears, indexedAmounts } = require(join(compiled, "TaxYearData.js"));
+const { getLocalRates, modernTaxYears, indexedAmounts, localRates } = require(join(compiled, "TaxYearData.js"));
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} != ${expected}`);
 const calculate = (input = {}) => estimateModernTax({
@@ -47,10 +47,12 @@ test("legacy year routing and default tax totals are unchanged", () => {
 const examples = {
     2026: { thresholds: [641200, 777900, 2592700], person: 54100, employmentMax: 63300,
         jobStart: 235200, jobMax: 3100, pensionCap: 10536, expatMinimum: 65400,
-        at70k: 321177.24, at300k: 1877630.14 },
+        lowGross: { noChurch65k: "5279.35", church65k: "5258.65" },
+        at70k: 321177.24, at900k: 348197.14, at300k: 1877630.14 },
     2027: { thresholds: [659900, 800500, 2668200], person: 55700, employmentMax: 65200,
         jobStart: 242100, jobMax: 3200, pensionCap: 10836, expatMinimum: 67300,
-        at70k: 318711.74, at300k: 1869694.64 },
+        lowGross: { noChurch65k: "5200.00", church65k: "5200.00" },
+        at70k: 318711.74, at900k: 344065.44, at300k: 1869694.64 },
 };
 
 for (const [year, fixture] of Object.entries(examples)) {
@@ -73,7 +75,6 @@ for (const [year, fixture] of Object.entries(examples)) {
     test(`${year}: allowance, employment cap and job deduction thresholds`, () => {
         const at = annual => estimate({ year, monthlySalary: annual / 12, churchTax: true });
         near(at(fixture.person / .92).bundskat, 0);
-        near(at((fixture.person + 100) / .92).bundskat, 12.01);
         near(at(100000).bfradrag, 12750);
         near(at(100000).churchskat, (92000 - 12750 - fixture.person) * 0.008);
         near(at(100000).kommuneskat, (92000 - 12750 - fixture.person) * 0.2339);
@@ -90,7 +91,34 @@ for (const [year, fixture] of Object.entries(examples)) {
         near(at(840000).total_tax, fixture.at70k);
     });
 
-    test(`${year}: church choice and local ceiling apply to middle bracket only`, () => {
+    test(`${year}: full personal allowance offsets ordinary income tax but not AM`, () => {
+        const at = (gross, churchTax) => estimate({ year, monthlySalary: gross / 12, churchTax });
+        for (const [churchTax, golden] of [[false, fixture.lowGross.noChurch65k],
+            [true, fixture.lowGross.church65k]]) {
+            near(at(50000, churchTax).ambidrag, 4000);
+            near(at(50000, churchTax).total_tax, 4000);
+            const partial = at(65000, churchTax);
+            near(partial.ambidrag, 5200);
+            near(partial.kommuneskat, 0);
+            near(partial.churchskat, 0);
+            assert.equal(partial.total_tax.toFixed(2), golden);
+
+            // Move across the point where taxable income, after employment deduction,
+            // fully absorbs the local allowance. Below it, the spare value offsets bottom tax.
+            const localAllowanceBoundary = fixture.person / (.92 - .1275);
+            const below = at(localAllowanceBoundary - 1, churchTax);
+            const above = at(localAllowanceBoundary + 1, churchTax);
+            const rawBottomBelow = ((localAllowanceBoundary - 1) * .92 - fixture.person) * .1201;
+            near(below.bundskat, rawBottomBelow - .7925 * (.2339 + (churchTax ? .008 : 0)));
+            near(below.kommuneskat, 0);
+            near(above.bundskat, ((localAllowanceBoundary + 1) * .92 - fixture.person) * .1201);
+            near(above.kommuneskat, .7925 * .2339);
+            near(above.churchskat, churchTax ? .7925 * .008 : 0);
+        }
+        near(at(900000, false).total_tax, fixture.at900k);
+    });
+
+    test(`${year}: the local ceiling applies to middle tax, independent of church choice`, () => {
         const at = { year, monthlySalary: 300000, municipality: "Aalborg" };
         const notMember = estimate(at);
         const member = estimate({ ...at, churchTax: true });
@@ -132,6 +160,12 @@ for (const [year, fixture] of Object.entries(examples)) {
     });
 }
 
+test("2027: 670,000 post-AM yields 757.50 middle tax before the ceiling and 702.96 in Aalborg", () => {
+    const at = { year: "2027", monthlySalary: monthlyForPersonalIncome(670000) };
+    near(estimate(at).mellemskat, 757.50);
+    near(estimate({ ...at, municipality: "Aalborg", churchTax: true }).mellemskat, 702.96);
+});
+
 test("published municipality selection is year-specific (including changed Ballerup church rate)", () => {
     const fixtures = { Copenhagen: [23.39, .8, .8], Aarhus: [24.52, .74, .74],
         Frederiksberg: [24.50, .50, .50], Aalborg: [25.60, .98, .98], Ballerup: [25.50, .75, .80] };
@@ -156,14 +190,24 @@ test("2027 does not fall back or emit any tax estimate if annual or local data a
     } finally {
         indexedAmounts["2027"] = annual;
     }
-    assert.deepEqual(calculate({ year: "2027", municipality: "Cheap" }), {
-        error: "Cannot calculate 2027: no verified rates for this municipality.",
-    });
+    const noLocalRates = { error: "Cannot calculate 2027: no verified rates for this municipality." };
+    assert.deepEqual(calculate({ year: "2027", municipality: "Cheap" }), noLocalRates);
+    const local = localRates["2027"];
+    try {
+        localRates["2027"] = { ...local, Copenhagen: undefined };
+        assert.deepEqual(calculate({ year: "2027" }), noLocalRates);
+        delete localRates["2027"];
+        assert.deepEqual(calculate({ year: "2027" }), noLocalRates);
+    } finally {
+        localRates["2027"] = local;
+    }
 });
 
 test("zero and invalid input do not produce NaN tax or a misleading estimate", () => {
     near(estimate({ monthlySalary: 0 }).tax_pct, 0);
     near(estimate({ monthlySalary: 0 }).total_tax, 0);
-    assert.match(calculate({ monthlySalary: undefined }).error, /valid/);
+    for (const monthlySalary of [undefined, null, "", NaN, -1]) {
+        assert.match(calculate({ monthlySalary }).error, /valid/);
+    }
     assert.match(calculate({ employerPensionPct: -1 }).error, /valid/);
 });

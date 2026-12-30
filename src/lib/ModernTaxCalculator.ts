@@ -48,7 +48,7 @@ export function estimateModernTax(input: ModernTaxInput): ModernTaxResult {
     }
     const annual_salary = monthlySalary * 12;
     const employerPension = percent(annual_salary, employerPensionPct);
-    if (!Number.isFinite(annual_salary) || annual_salary < 0 ||
+    if (!Number.isFinite(monthlySalary) || !Number.isFinite(annual_salary) || annual_salary < 0 ||
         !Number.isFinite(employerPension) || !(employerPensionPct >= 0)) {
         return { error: "Enter a valid non-negative salary and employer pension percentage." };
     }
@@ -81,7 +81,7 @@ export function estimateModernTax(input: ModernTaxInput): ModernTaxResult {
         kommuneskat = percent(localBase, local.municipality);
         churchskat = percent(localBase, churchRate);
 
-        // § 19 reduces only mellemskat; neither higher bracket nor church tax is in the ceiling.
+        // § 19 reduces the middle rate before credits; neither higher brackets nor church tax enter the ceiling.
         const middleReduction = positive(rates.bottom + rates.middle + local.municipality - rates.middleCeiling);
         const stateTaxes = [
             percent(personalIncome, rates.bottom),
@@ -89,10 +89,16 @@ export function estimateModernTax(input: ModernTaxInput): ModernTaxResult {
             percent(positive(personalIncome - amounts.topStart), rates.top),
             percent(positive(personalIncome - amounts.topTopStart), rates.topTop),
         ];
-        // For this single salary-only taxpayer, apply the § 13 deficit credit (if any)
-        // and the §§ 9/12 state value of the personal allowance in bracket order.
-        let stateCredit = percent(positive(-taxableIncome), local.municipality + churchRate)
-            + percent(personfradrag, rates.bottom);
+        // § 9 applies the § 13 deficit credit first. Unused local allowance value
+        // (§ 12(2)) joins the bottom-tax allowance in offsetting remaining state taxes.
+        // Both credits follow the same bracket order and neither can offset AM.
+        // Taxable income cannot exceed personal income here, so unused bottom-tax
+        // allowance never needs to offset local tax: the local allowance already covers it.
+        const localRate = local.municipality + churchRate;
+        const deficitCredit = percent(positive(-taxableIncome), localRate);
+        const unusedLocalAllowance = positive(personfradrag - positive(taxableIncome));
+        let stateCredit = deficitCredit + percent(personfradrag, rates.bottom)
+            + percent(unusedLocalAllowance, localRate);
         [bundskat, mellemskat, topskat, toptopskat] = stateTaxes.map(tax => {
             const creditUsed = Math.min(tax, stateCredit);
             stateCredit -= creditUsed;

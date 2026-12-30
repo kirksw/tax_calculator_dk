@@ -2,7 +2,8 @@
     import { legacyTaxYears } from "./LegacyTaxYears";
     import { isModernTaxYear, modernMunicipalities, modernTaxYears } from "./TaxYearData";
 
-    export let salary: number;
+    // Svelte's numeric binding supplies null when the input is cleared.
+    export let salary: number | null;
     export let kommune: string;
     export let modernKommune: string;
     export let tax_year: string;
@@ -90,7 +91,7 @@
             id="expattax"
             name="expattax"
             bind:checked={expattax}
-            disabled={!modern && expatminimum !== undefined && salary < expatminimum}
+            disabled={!modern && expatminimum !== undefined && (salary === null || salary < expatminimum)}
         />
         <label for="expattax" class="form-check-label">{modern ? "Expat scheme (eligible high earners)" : "Pay expattax"}</label>
     </div>
