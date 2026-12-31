@@ -1,21 +1,18 @@
 <script lang="ts">
-    import { createEventDispatcher } from "svelte";
+    import { legacyTaxYears } from "./LegacyTaxYears";
+    import { isModernTaxYear, modernMunicipalities, modernTaxYears } from "./TaxYearData";
 
-    const dispatch = createEventDispatcher();
+    // Svelte's numeric binding supplies null when the input is cleared.
+    export let salary: number | null;
+    export let kommune: string;
+    export let modernKommune: string;
+    export let tax_year: string;
+    export let pension_pct: number;
+    export let churchtax: boolean;
+    export let expattax: boolean;
+    export let expatminimum: number | undefined;
 
-    function onDataChange(e) {
-        dispatch("dataChange", {});
-    }
-
-    // defaults
-    export let salary: number; //= 60000;
-    export let kommune: string; //= "Mid";
-    export let tax_year: string; //= "2023";
-    export let pension_pct: number; //= 0;
-    export let bonus_pct: number; //= 0;
-    export let churchtax: boolean; //= false;
-    export let expattax: boolean; //= false;
-    export let expatminimum: number; //= 0;
+    $: modern = isModernTaxYear(tax_year);
 </script>
 
 <form class="row gy-2 gx-3 align-items-center">
@@ -26,11 +23,10 @@
             id="salary"
             name="salary"
             step="500"
-            min="10000"
+            min={modern ? 0 : 10000}
             bind:value={salary}
-            on:change={onDataChange}
         />
-        <label for="salary">Monthy salary [kr]</label>
+        <label for="salary">{modern ? "Monthly cash salary [kr]" : "Monthly salary [kr]"}</label>
     </div>
 
     <div class="form-floating col-sm-4">
@@ -39,28 +35,28 @@
             id="tax_year"
             name="tax_year"
             bind:value={tax_year}
-            on:change={onDataChange}
         >
-            <option>2025</option>
-            <option>2024</option>
-            <option>2023</option>
-            <option>2022</option>
+            {#each [...modernTaxYears, ...legacyTaxYears] as year}
+                <option value={year}>{year}</option>
+            {/each}
         </select>
         <label for="tax_year">Tax year</label>
     </div>
 
     <div class="form-floating col-sm-4">
-        <select
-            class="form-control"
-            id="kommune"
-            name="kommune"
-            bind:value={kommune}
-            on:change={onDataChange}
-        >
-            <option value="Expensive">[~25.5%] Aalborg, etc</option>
-            <option value="Mid">[~24.5%] Aarhus, Frederiksberg, etc</option>
-            <option value="Cheap">[~23.5%] Copenhagen, etc</option>
-        </select>
+        {#if modern}
+            <select class="form-control" id="kommune" name="kommune" bind:value={modernKommune}>
+                {#each Object.entries(modernMunicipalities) as [key, name]}
+                    <option value={key}>{name}</option>
+                {/each}
+            </select>
+        {:else}
+            <select class="form-control" id="kommune" name="kommune" bind:value={kommune}>
+                <option value="Expensive">[~25.5%] Aalborg, etc</option>
+                <option value="Mid">[~24.5%] Aarhus, Frederiksberg, etc</option>
+                <option value="Cheap">[~23.5%] Copenhagen, etc</option>
+            </select>
+        {/if}
         <label for="kommune">Municipality</label>
     </div>
 
@@ -73,9 +69,8 @@
             step="0.5"
             min="0"
             bind:value={pension_pct}
-            on:change={onDataChange}
         />
-        <label for="pension_pct">Pension (Company) [%]</label>
+        <label for="pension_pct">{modern ? "Employer pension on top [%]" : "Pension (Company) [%]"}</label>
     </div>
 
     <div class="component col-auto">
@@ -85,7 +80,6 @@
             id="churchtax"
             name="churchtax"
             bind:checked={churchtax}
-            on:change={onDataChange}
         />
         <label for="churchtax" class="form-check-label">Pay churchtax</label>
     </div>
@@ -97,10 +91,9 @@
             id="expattax"
             name="expattax"
             bind:checked={expattax}
-            on:change={onDataChange}
-            disabled={salary < expatminimum}
+            disabled={!modern && expatminimum !== undefined && (salary === null || salary < expatminimum)}
         />
-        <label for="expattax" class="form-check-label">Pay expattax</label>
+        <label for="expattax" class="form-check-label">{modern ? "Expat scheme (eligible high earners)" : "Pay expattax"}</label>
     </div>
 </form>
 
